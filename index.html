@@ -137,6 +137,12 @@ const TAGS = [
   {k:"other",     l:"Other",          d:""}
 ];
 const TAX_CITE = "Pitch, Rhythm, Dynamics, Structure: Morsi et al. (SMC 2024). Technique, Interpretation: Palmer & van de Sande (1993).";
+// REDCap flow: consent + background are collected in a REDCap survey that links here with ?code=<record id>;
+// annotation files are uploaded back to REDCap through a per-participant survey link
+// per-participant upload link, piped by REDCap as ?upload=[survey-url:annotation_upload]; only McGill REDCap is accepted
+const URL_UPLOAD = (()=>{const u=new URLSearchParams(location.search).get("upload")||"";return /^https:\/\/redcap\.mcgill\.ca\//.test(u)?u:"";})();
+const CODE_RE = /^[A-Za-z0-9-]{1,32}$/;
+const URL_CODE = (()=>{const c=(new URLSearchParams(location.search).get("code")||"").trim();return CODE_RE.test(c)?c:"";})();
 const DATA_CITE = `Recordings and scores: Y. Jiang, <a href="https://doi.org/10.5281/zenodo.8392772" target="_blank" rel="noopener">Expert and Novice Evaluations of Piano Performances</a> (2023), licensed under <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/" target="_blank" rel="noopener">CC BY-NC-SA 4.0</a>. Audio files renamed; score images rendered from the dataset's MusicXML.`;
 
 const SCORES = {
@@ -174,13 +180,12 @@ const PERFORMANCES = [
 ];
 
 const CACHE_KEY="stoppoint_v5";
-let S={annotatorId:"",screen:"welcome",currentId:null,data:{},ws:null,dashScroll:0,
-  demo:{yearsTeaching:"",yearsPlaying:"",training:"",teachesBeginners:""},
+let S={annotatorId:"",uploadUrl:URL_UPLOAD,screen:"welcome",currentId:null,data:{},ws:null,dashScroll:0,
   pieceOrder:null, perfOrder:{}};
 PERFORMANCES.forEach(p=>{S.data[p.id]={done:false,marks:[]};});
 
-function saveCache(){try{localStorage.setItem(CACHE_KEY,JSON.stringify({annotatorId:S.annotatorId,data:S.data,demo:S.demo,pieceOrder:S.pieceOrder,perfOrder:S.perfOrder}));}catch(e){}}
-function loadCache(){try{const c=JSON.parse(localStorage.getItem(CACHE_KEY)||"null");if(!c)return;if(c.annotatorId)S.annotatorId=c.annotatorId;if(c.data)Object.keys(c.data).forEach(k=>{if(S.data[k])S.data[k]=c.data[k];});if(c.demo)S.demo=c.demo;if(c.pieceOrder)S.pieceOrder=c.pieceOrder;if(c.perfOrder)S.perfOrder=c.perfOrder;}catch(e){}}
+function saveCache(){try{localStorage.setItem(CACHE_KEY,JSON.stringify({annotatorId:S.annotatorId,uploadUrl:S.uploadUrl,data:S.data,pieceOrder:S.pieceOrder,perfOrder:S.perfOrder}));}catch(e){}}
+function loadCache(){try{const c=JSON.parse(localStorage.getItem(CACHE_KEY)||"null");if(!c)return;if(URL_CODE&&c.annotatorId&&c.annotatorId!==URL_CODE)return;if(c.annotatorId)S.annotatorId=c.annotatorId;if(!S.uploadUrl&&c.uploadUrl)S.uploadUrl=c.uploadUrl;if(c.data)Object.keys(c.data).forEach(k=>{if(S.data[k])S.data[k]=c.data[k];});if(c.pieceOrder)S.pieceOrder=c.pieceOrder;if(c.perfOrder)S.perfOrder=c.perfOrder;}catch(e){}}
 loadCache();
 
 function shuffle(arr){const a=[...arr];for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]];}return a;}
@@ -203,7 +208,7 @@ const fmtS=t=>{if(t==null||isNaN(t))return"--";return Math.round(t)+"s";};
 const perf=id=>PERFORMANCES.find(p=>p.id===id);
 
 function render(){
-  whoLabel.textContent=S.annotatorId?"annotator: "+S.annotatorId:"";
+  whoLabel.textContent=S.annotatorId?"participant: "+S.annotatorId:"";
   if(S.screen==="welcome")renderWelcome();
   else if(S.screen==="dashboard")renderDashboard();
   else if(S.screen==="workspace")renderWorkspace();
@@ -211,7 +216,6 @@ function render(){
 
 /* ── WELCOME ── */
 function renderWelcome(){
-  const d=S.demo;
   app.innerHTML=`<h1>Teacher Intervention Annotation</h1>
   <div class="card stack">
     <p>You will listen to <b>21 beginner piano performances</b> across 7 pieces (3 per piece). Your task:</p>
@@ -223,56 +227,23 @@ function renderWelcome(){
       <div class="cite">${TAX_CITE}</div>
     </div>
     <hr class="div">
+    <p class="muted">Consent and your background questions are collected in the REDCap survey, which gives you a participant code. No names are stored here.</p>
     <div>
-      <label class="lbl" for="aid">Full name</label>
-      <input id="aid" type="text" placeholder="e.g. Jane Smith" value="${S.annotatorId}" autocomplete="off">
+      <label class="lbl" for="aid">Participant code (from the REDCap survey)</label>
+      <input id="aid" type="text" placeholder="e.g. 7" value="${S.annotatorId||URL_CODE}" ${URL_CODE?"readonly":""} autocomplete="off">
     </div>
-    <div class="two-col">
-      <div>
-        <label class="lbl" for="yearsTeaching">Years teaching piano</label>
-        <input id="yearsTeaching" type="number" min="0" max="60" placeholder="e.g. 8" value="${d.yearsTeaching}" autocomplete="off">
-      </div>
-      <div>
-        <label class="lbl" for="yearsPlaying">Years playing piano</label>
-        <input id="yearsPlaying" type="number" min="0" max="80" placeholder="e.g. 15" value="${d.yearsPlaying}" autocomplete="off">
-      </div>
-    </div>
-    <div class="two-col">
-      <div>
-        <label class="lbl" for="training">Highest formal music qualification</label>
-        <input id="training" type="text" placeholder="e.g. Conservatoire diploma, Music degree, Private study" value="${d.training}" autocomplete="off">
-      </div>
-      <div style="display:flex;flex-direction:column;justify-content:flex-end">
-        <label class="lbl">Have you regularly taught beginners before?</label>
-        <div class="row" style="margin-top:6px;gap:8px">
-          <button class="btn ghost togbtn ${d.teachesBeginners==='yes'?'tog-on':''}" data-val="yes">Yes</button>
-          <button class="btn ghost togbtn ${d.teachesBeginners==='no'?'tog-on':''}" data-val="no">No</button>
-        </div>
-      </div>
-    </div>
-    <div id="errMsg" style="color:var(--red);font-size:13px;display:none">Please fill in all fields before continuing.</div>
+    <div id="errMsg" style="color:var(--red);font-size:13px;display:none">Please enter your participant code (letters, digits or dashes).</div>
     <div style="display:flex;justify-content:flex-end;margin-top:24px"><button class="btn" id="startBtn">Go to performances</button></div>
   </div>
   <div class="cite" style="margin-top:14px">${DATA_CITE}</div>`;
 
-  document.querySelectorAll(".togbtn").forEach(b=>b.onclick=()=>{
-    S.demo.teachesBeginners=b.dataset.val; saveCache();
-    document.querySelectorAll(".togbtn").forEach(x=>x.classList.remove("tog-on"));
-    b.classList.add("tog-on");
-  });
-
   const btn=document.getElementById("startBtn");
   btn.onclick=()=>{
-    const name=document.getElementById("aid").value.trim();
-    const yt=document.getElementById("yearsTeaching").value.trim();
-    const yp=document.getElementById("yearsPlaying").value.trim();
-    const tr=document.getElementById("training").value.trim();
-    const tb=S.demo.teachesBeginners;
-    if(!name||!yt||!yp||!tr||!tb){
+    const code=document.getElementById("aid").value.trim();
+    if(!CODE_RE.test(code)){
       document.getElementById("errMsg").style.display="block"; return;
     }
-    S.annotatorId=name;
-    S.demo={yearsTeaching:yt,yearsPlaying:yp,training:tr,teachesBeginners:tb};
+    S.annotatorId=code;
     saveCache(); S.screen="dashboard"; render();
   };
 }
@@ -316,7 +287,9 @@ function renderDashboard(){
   html+=`</tbody></table>
   <div class="row" style="margin-top:4px">
     <button class="btn" id="exportBtn">Export annotations</button>
-    <span class="muted">Send both JSON + CSV back.</span>
+    <span class="muted">Downloads two files (JSON + CSV). ${S.uploadUrl
+      ?`Then upload both on your <a href="${S.uploadUrl}" target="_blank" rel="noopener">REDCap upload page</a>.`
+      :`Then upload both files to REDCap using the link the researchers sent you.`}</span>
   </div>`;
   app.innerHTML=html;
   document.querySelectorAll(".dcell-inner").forEach(r=>r.onclick=()=>{S.dashScroll=window.scrollY;S.currentId=r.dataset.id;openWS();});
@@ -566,10 +539,10 @@ function stopAllAudio(){
 /* ── EXPORT ── */
 function exportData(){
   const at=new Date().toISOString();
-  const payload={annotatorId:S.annotatorId,demographics:S.demo,exportedAt:at,taxonomy:TAGS.map(t=>t.k),performances:PERFORMANCES.map(p=>{const d=S.data[p.id];return{id:p.id,piece:p.piece,piece_id:p.piece_id,recording_number:p.recording_number,completed:d.done,marks:d.marks.map((m,i)=>({index:i,from_sec:m.trailing?m.fromT:(d.marks.slice(0,i).filter(x=>!x.deleted&&!x.trailing).map(x=>x.t).pop()||0),to_sec:m.t,trailing:m.trailing||false,tags:m.tags,note:m.note||null,deleted:m.deleted}))};})};
+  const payload={participantCode:S.annotatorId,exportedAt:at,taxonomy:TAGS.map(t=>t.k),performances:PERFORMANCES.map(p=>{const d=S.data[p.id];return{id:p.id,piece:p.piece,piece_id:p.piece_id,recording_number:p.recording_number,completed:d.done,marks:d.marks.map((m,i)=>({index:i,from_sec:m.trailing?m.fromT:(d.marks.slice(0,i).filter(x=>!x.deleted&&!x.trailing).map(x=>x.t).pop()||0),to_sec:m.t,trailing:m.trailing||false,tags:m.tags,note:m.note||null,deleted:m.deleted}))};})};
   dl(`stops_${S.annotatorId}_${stamp()}.json`,JSON.stringify(payload,null,2),"application/json");
-  let rows=[["annotator","years_teaching","years_playing","training","teaches_beginners","exported_at","id","piece","piece_id","recording_number","completed","mark_index","from_sec","to_sec","trailing","tags","note","deleted"]];
-  PERFORMANCES.forEach(p=>{const d=S.data[p.id];if(!d.marks.length)rows.push([S.annotatorId,S.demo.yearsTeaching,S.demo.yearsPlaying,S.demo.training,S.demo.teachesBeginners,at,p.id,p.piece,p.piece_id,p.recording_number,d.done,"","","","","","",""]);else d.marks.forEach((m,i)=>{const fromT=m.trailing?m.fromT:(d.marks.slice(0,i).filter(x=>!x.deleted&&!x.trailing).map(x=>x.t).pop()||0);rows.push([S.annotatorId,S.demo.yearsTeaching,S.demo.yearsPlaying,S.demo.training,S.demo.teachesBeginners,at,p.id,p.piece,p.piece_id,p.recording_number,d.done,i,fromT,m.t,m.trailing||false,m.tags.join("|"),m.note||"",m.deleted]);});});
+  let rows=[["participant_code","exported_at","id","piece","piece_id","recording_number","completed","mark_index","from_sec","to_sec","trailing","tags","note","deleted"]];
+  PERFORMANCES.forEach(p=>{const d=S.data[p.id];if(!d.marks.length)rows.push([S.annotatorId,at,p.id,p.piece,p.piece_id,p.recording_number,d.done,"","","","","","",""]);else d.marks.forEach((m,i)=>{const fromT=m.trailing?m.fromT:(d.marks.slice(0,i).filter(x=>!x.deleted&&!x.trailing).map(x=>x.t).pop()||0);rows.push([S.annotatorId,at,p.id,p.piece,p.piece_id,p.recording_number,d.done,i,fromT,m.t,m.trailing||false,m.tags.join("|"),m.note||"",m.deleted]);});});
   dl(`stops_${S.annotatorId}_${stamp()}.csv`,rows.map(r=>r.map(c=>{c=String(c);return/[",\n]/.test(c)?'"'+c.replace(/"/g,'""')+'"':c;}).join(",")).join("\n"),"text/csv");
 }
 const stamp=()=>new Date().toISOString().replace(/[:.]/g,"-").slice(0,19);
