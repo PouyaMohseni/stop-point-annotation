@@ -85,13 +85,11 @@ input[type=number]:focus{outline:2px solid var(--red2);border-color:var(--red)}
 .fill{height:100%;width:0;background:linear-gradient(90deg,var(--red),#e06a52)}
 .markbtn{font-family:var(--sans);font-weight:600;font-size:15px;cursor:pointer;background:var(--red);color:#fff;border:none;border-radius:9px;padding:12px 18px;box-shadow:0 4px 14px -6px rgba(200,65,43,.65);transition:transform .05s;width:100%;margin-top:8px}
 .markbtn:active{transform:scale(.97)}.markbtn:disabled{opacity:.38;cursor:not-allowed;box-shadow:none}
-.chips{display:flex;gap:5px;flex-wrap:wrap;min-height:18px;margin-top:8px}
 .chip{font-family:var(--mono);font-size:11px;background:var(--paper);border:1px solid var(--red2);color:var(--red);padding:2px 7px;border-radius:5px}
 .hint{font-family:var(--mono);font-size:11px;color:var(--soft);margin-top:5px}
 /* tagging */
 .mrow{border:1px solid var(--line);border-radius:8px;padding:10px 12px;background:var(--paper2);display:flex;flex-direction:column;gap:8px}
 .mrow.del .mtime,.mrow.del .tagbtns,.mrow.del .ctx-bar,.mrow.del .other-note{opacity:.38}
-.mrow.trailing{border-style:dashed}
 .mrow.first-seg{background:#f0ebe0;border-color:#c8a882}
 /* dashboard table */
 .dash-table{width:100%;border-collapse:separate;border-spacing:6px;margin-bottom:20px}
@@ -182,13 +180,24 @@ const PERFORMANCES = [
   {id:"P07_R01",piece:"The Entertainer",piece_id:7,recording_number:1, audioUrl:"audio/P07_R01.wav"},
 ];
 
+// listen-only calibration recordings (not annotated), one per piece 1-3, weak / average / strong by the dataset's teacher ratings
+const CALIBRATION = [
+  {id:"P01_R03",piece:"Careless Love",piece_id:1,recording_number:3,audioUrl:"audio/P01_R03.wav"},
+  {id:"P02_R05",piece:"Cielito Lindo",piece_id:2,recording_number:5,audioUrl:"audio/P02_R05.wav"},
+  {id:"P03_R06",piece:"Lavender's Blue",piece_id:3,recording_number:6,audioUrl:"audio/P03_R06.wav"},
+];
+const isCalib=id=>CALIBRATION.some(c=>c.id===id);
+
 const CACHE_KEY="stoppoint_v5";
 let S={annotatorId:"",uploadUrl:URL_UPLOAD,screen:"welcome",currentId:null,data:{},ws:null,dashScroll:0,
-  pieceOrder:null, perfOrder:{}};
+  pieceOrder:null, perfOrder:{}, heard:{}};
 PERFORMANCES.forEach(p=>{S.data[p.id]={done:false,marks:[]};});
+const calibDone=()=>CALIBRATION.every(c=>S.heard[c.id]);
 
-function saveCache(){try{localStorage.setItem(CACHE_KEY,JSON.stringify({annotatorId:S.annotatorId,uploadUrl:S.uploadUrl,data:S.data,pieceOrder:S.pieceOrder,perfOrder:S.perfOrder}));}catch(e){}}
-function loadCache(){try{const c=JSON.parse(localStorage.getItem(CACHE_KEY)||"null");if(!c)return;if(URL_CODE&&c.annotatorId&&c.annotatorId!==URL_CODE)return;if(c.annotatorId)S.annotatorId=c.annotatorId;if(!S.uploadUrl&&c.uploadUrl)S.uploadUrl=c.uploadUrl;if(c.data)Object.keys(c.data).forEach(k=>{if(S.data[k])S.data[k]=c.data[k];});if(c.pieceOrder)S.pieceOrder=c.pieceOrder;if(c.perfOrder)S.perfOrder=c.perfOrder;}catch(e){}}
+function saveCache(){try{localStorage.setItem(CACHE_KEY,JSON.stringify({annotatorId:S.annotatorId,uploadUrl:S.uploadUrl,data:S.data,pieceOrder:S.pieceOrder,perfOrder:S.perfOrder,heard:S.heard}));}catch(e){}}
+function loadCache(){try{const c=JSON.parse(localStorage.getItem(CACHE_KEY)||"null");if(!c)return;if(URL_CODE&&c.annotatorId&&c.annotatorId!==URL_CODE)return;if(c.annotatorId)S.annotatorId=c.annotatorId;if(!S.uploadUrl&&c.uploadUrl)S.uploadUrl=c.uploadUrl;if(c.data)Object.keys(c.data).forEach(k=>{if(S.data[k])S.data[k]=c.data[k];});if(c.pieceOrder)S.pieceOrder=c.pieceOrder;if(c.perfOrder)S.perfOrder=c.perfOrder;if(c.heard)S.heard=c.heard;
+  // older versions added a "segment after the last stop"; it is no longer annotated
+  Object.values(S.data).forEach(d=>{d.marks=(d.marks||[]).filter(m=>!m.trailing);});}catch(e){}}
 loadCache();
 
 function shuffle(arr){const a=[...arr];for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]];}return a;}
@@ -208,7 +217,8 @@ loadCache();
 const app=document.getElementById("app"),whoLabel=document.getElementById("whoLabel");
 const fmt=t=>{if(t==null||isNaN(t))return"--:--";const m=Math.floor(t/60),s=t-m*60;return String(m).padStart(2,"0")+":"+s.toFixed(2).padStart(5,"0");};
 const fmtS=t=>{if(t==null||isNaN(t))return"--";return Math.round(t)+"s";};
-const perf=id=>PERFORMANCES.find(p=>p.id===id);
+const perf=id=>PERFORMANCES.find(p=>p.id===id)||CALIBRATION.find(p=>p.id===id);
+const escH=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 
 function render(){
   whoLabel.textContent=S.annotatorId?"participant: "+S.annotatorId:"";
@@ -221,9 +231,9 @@ function render(){
 function renderWelcome(){
   app.innerHTML=`<h1>Teacher Intervention Annotation</h1>
   <div class="card stack">
-    <p>You will listen to <b>21 beginner piano performances</b> across 7 pieces (3 per piece). Your task:</p>
+    <p>First, you will listen to <b>3 calibration performances</b> without marking anything, to hear the range of playing levels. Then you will listen to <b>21 beginner piano performances</b> across 7 pieces (3 per piece). Your task:</p>
     <div class="defn">As you listen, mark the moment(s) you would <b>stop the student</b> to give corrective feedback. Imagine that this is a real working lesson, where you would work on each passage with the student after stopping them.</div>
-    <p class="muted">Each performance is a <b>single real-time listen with no rewind</b>. Press <kbd>S</kbd> on your keyboard or click <b>STOP</b> using your mouse at the exact moment you would interrupt. When it ends, tag each mark with one or more reasons.</p>
+    <p class="muted">Each performance is a <b>single real-time listen with no rewind</b>. Press <kbd>S</kbd> on your keyboard or click <b>STOP</b> using your mouse at the exact moment you would interrupt. The music keeps playing. You can tag each stop with one or more reasons and add a note right away, or after the performance ends.</p>
     <div>
       <div class="lbl">Error taxonomy</div>
       <div class="taglist">${TAGS.map(t=>`<div class="tagdef"><b>${t.l}</b><span>${t.d}</span></div>`).join("")}</div>
@@ -266,7 +276,14 @@ function renderDashboard(){
     <button class="btn ghost" id="backToProfile" style="font-size:13px">← Edit profile</button>
   </div>
   <div class="prog">${done} / ${PERFORMANCES.length} complete</div>
-  <table class="dash-table">
+  <h2 style="margin-top:0">1. Calibration</h2>
+  <p class="muted">Listen to these 3 performances first. Do not mark anything; they show the range of playing levels you will hear.</p>
+  <table class="dash-table"><tbody><tr><th style="width:170px"></th>${CALIBRATION.map((c,i)=>`<td class="dcell"><div class="dcell-inner" data-calib="${c.id}">
+      <span class="badge ${S.heard[c.id]?"done":"todo"}"><span class="bdot"></span>${S.heard[c.id]?"heard ✓":"listen"}</span>
+      <div class="dsub">Calibration ${i+1}</div></div></td>`).join("")}</tr></tbody></table>
+  <h2>2. Performances</h2>
+  ${calibDone()?"":`<p class="muted" id="lockMsg">Listen to the 3 calibration performances to unlock these.</p>`}
+  <table class="dash-table" style="${calibDone()?"":"opacity:.45"}">
     <thead><tr>
       <th style="width:170px"></th>
       <th class="col-header">Performance 1</th>
@@ -279,7 +296,7 @@ function renderDashboard(){
     const pieceName=PERFORMANCES.find(p=>p.piece_id===pid).piece;
     html+=`<tr><th class="row-header">${pieceName}</th>`;
     orderedIds.forEach(id=>{
-      const st=statusOf(id),nm=S.data[id].marks.filter(m=>!m.deleted&&!m.trailing).length;
+      const st=statusOf(id),nm=S.data[id].marks.filter(m=>!m.deleted).length;
       html+=`<td class="dcell"><div class="dcell-inner" data-id="${id}">
         <span class="badge ${st.cls}"><span class="bdot"></span>${st.txt}</span>
         <div class="dsub">${nm?nm+" stop"+(nm>1?"s":""):"—"}</div>
@@ -295,7 +312,10 @@ function renderDashboard(){
       :`Then upload it to REDCap using the link from the survey.`}</span>
   </div>`;
   app.innerHTML=html;
-  document.querySelectorAll(".dcell-inner").forEach(r=>r.onclick=()=>{S.dashScroll=window.scrollY;S.currentId=r.dataset.id;openWS();});
+  document.querySelectorAll(".dcell-inner").forEach(r=>r.onclick=()=>{
+    const id=r.dataset.calib||r.dataset.id;
+    if(!r.dataset.calib&&!calibDone()){const m=document.getElementById("lockMsg");if(m){m.style.color="var(--red)";m.scrollIntoView({block:"center"});}return;}
+    S.dashScroll=window.scrollY;S.currentId=id;openWS();});
   document.getElementById("exportBtn").onclick=exportData;
   document.getElementById("backToProfile").onclick=()=>{S.screen="welcome";render();};
   requestAnimationFrame(()=>window.scrollTo(0,S.dashScroll));
@@ -305,7 +325,7 @@ function renderDashboard(){
 function openWS(){
   S.screen="workspace";
   const d=S.data[S.currentId];
-  S.ws={phase:d.done?"tag":"play",playing:false,liveMarks:[],audio:null,ctxAudio:null,_key:null};
+  S.ws={phase:isCalib(S.currentId)?"listen":(d&&d.done?"tag":"play"),playing:false,liveMarks:[],audio:null,ctxAudio:null,_key:null};
   render();
 }
 
@@ -314,7 +334,7 @@ function taxBar(){
 }
 
 function renderWorkspace(){
-  const id=S.currentId,p=perf(id),d=S.data[id];
+  const id=S.currentId,p=perf(id);
   const pages=SCORES[p.piece_id]||[];
   const scoreHtml=pages.length
     ?pages.map(src=>`<img src="${src}" alt="score" onerror="this.style.display='none'">`).join("")
@@ -322,7 +342,7 @@ function renderWorkspace(){
 
   app.innerHTML=`
   <div class="wshead">
-    <div><h1 style="margin-bottom:2px">${p.piece}</h1></div>
+    <div><h1 style="margin-bottom:2px">${isCalib(id)?"Calibration: ":""}${p.piece}</h1></div>
     <button class="btn ghost" id="backBtn">← back</button>
   </div>
   <div class="ws-layout">
@@ -331,8 +351,32 @@ function renderWorkspace(){
   </div>`;
 
   document.getElementById("backBtn").onclick=()=>{teardown();S.screen="dashboard";render();};
-  if(S.ws.phase==="play")renderPlay(p.audioUrl);
+  if(S.ws.phase==="listen")renderListen(p.audioUrl);
+  else if(S.ws.phase==="play")renderPlay(p.audioUrl);
   else renderTag(p.audioUrl);
+}
+
+/* ── CALIBRATION (listen only) ── */
+function renderListen(audioSrc){
+  const col=document.getElementById("rightCol"),id=S.currentId;
+  col.innerHTML=`
+    <div class="banner">Calibration: <b>listen only</b>. Do not mark anything; this performance shows you one level of playing in this study.</div>
+    <div class="transport">
+      <div class="clock"><span id="cur">00:00.00</span> <span class="tot">/ <span id="tot">--:--</span></span></div>
+      <div class="meter"><div class="fill" id="fill"></div></div>
+      <div class="row" style="gap:8px"><button class="btn ghost" id="playBtn">▶ Start</button></div>
+      <div class="hint" id="phint">${S.heard[id]?"You have heard this one. You can listen again.":"Press Start when ready."}</div>
+    </div>
+    <div class="row"><button class="btn" id="doneBtn" ${S.heard[id]?"":"disabled"}>Back to performances</button></div>`;
+  const a=new Audio(audioSrc);a.preload="auto";S.ws.audio=a;
+  const cur=document.getElementById("cur"),tot=document.getElementById("tot"),fill=document.getElementById("fill"),
+        playBtn=document.getElementById("playBtn"),doneBtn=document.getElementById("doneBtn"),phint=document.getElementById("phint");
+  a.addEventListener("loadedmetadata",()=>{tot.textContent=fmt(a.duration);});
+  a.addEventListener("timeupdate",()=>{cur.textContent=fmt(a.currentTime);if(a.duration)fill.style.width=(100*a.currentTime/a.duration)+"%";});
+  a.addEventListener("error",()=>{phint.textContent="Audio not found: "+audioSrc;playBtn.disabled=true;});
+  playBtn.onclick=()=>{stopAllAudio();a.currentTime=0;a.play().catch(()=>{playBtn.disabled=false;playBtn.textContent="▶ Start";});playBtn.disabled=true;playBtn.textContent="listening…";phint.textContent="Listen only.";};
+  a.addEventListener("ended",()=>{S.heard[id]=true;saveCache();playBtn.disabled=false;playBtn.textContent="▶ Listen again";doneBtn.disabled=false;phint.textContent="Done. Go back to continue.";});
+  doneBtn.onclick=()=>{teardown();S.screen="dashboard";render();};
 }
 
 /* ── PLAY ── */
@@ -340,7 +384,7 @@ function renderPlay(audioSrc){
   const col=document.getElementById("rightCol");
   const existing=col.querySelector(".taxbar");
   col.innerHTML=(existing?existing.outerHTML:taxBar())+`
-    <div class="banner">Single real-time listen — no rewind. Press <kbd>S</kbd> on your keyboard or click <b>STOP</b> using your mouse at the moment you would stop the student. The music keeps playing; you'll tag each stop after the performance ends.</div>
+    <div class="banner">Single real-time listen — no rewind. Press <kbd>S</kbd> on your keyboard or click <b>STOP</b> using your mouse at the moment you would stop the student. The music keeps playing. Tag each stop and add a note now if you like, or after the performance ends.</div>
     <div class="transport">
       <div class="clock"><span id="cur">00:00.00</span> <span class="tot">/ <span id="tot">--:--</span></span></div>
       <div class="meter" id="meter"><div class="fill" id="fill"></div></div>
@@ -348,13 +392,13 @@ function renderPlay(audioSrc){
         <button class="btn ghost" id="playBtn">▶ Start</button>
       </div>
       <button class="markbtn" id="markBtn" disabled>STOP</button>
-      <div class="chips" id="chips"></div>
       <div class="hint" id="phint">Press Start when ready.</div>
-    </div>`;
+    </div>
+    <div style="display:flex;flex-direction:column;gap:8px" id="live"></div>`;
 
   const a=new Audio(audioSrc);a.preload="auto";S.ws.audio=a;
   const cur=document.getElementById("cur"),tot=document.getElementById("tot"),
-        fill=document.getElementById("fill"),chips=document.getElementById("chips"),
+        fill=document.getElementById("fill"),live=document.getElementById("live"),
         playBtn=document.getElementById("playBtn"),markBtn=document.getElementById("markBtn"),
         phint=document.getElementById("phint");
 
@@ -375,35 +419,44 @@ function renderPlay(audioSrc){
   });
   a.addEventListener("error",()=>{phint.textContent="Audio not found: "+audioSrc;playBtn.disabled=true;});
 
-  const drawChips=()=>{chips.innerHTML=S.ws.liveMarks.map(m=>`<span class="chip">${fmt(m.t)}</span>`).join("");};
+  // each stop gets a row that can be tagged and noted while the music keeps playing;
+  // rows are appended, never redrawn, so typing a note is not interrupted by a new stop
+  const addRow=m=>{
+    const row=document.createElement("div");row.className="mrow";
+    row.innerHTML=`<div class="mrow-top"><span class="mtime">${fmt(m.t)}</span>
+      <div class="tagbtns">${TAGS.map(t=>`<button class="tbtn ${m.tags.includes(t.k)?"on":""}" data-t="${t.k}">${t.l}</button>`).join("")}</div></div>
+      <textarea rows="1" placeholder="Note (optional)">${escH(m.note||"")}</textarea>`;
+    row.querySelectorAll(".tbtn").forEach(b=>b.onclick=()=>{
+      const i=m.tags.indexOf(b.dataset.t);if(i===-1)m.tags.push(b.dataset.t);else m.tags.splice(i,1);
+      b.classList.toggle("on",i===-1);b.blur();saveCache();});
+    row.querySelector("textarea").addEventListener("input",e=>{m.note=e.target.value;saveCache();});
+    live.prepend(row);
+  };
 
-  // marking never pauses the music; marks are tagged after the performance ends
+  // marking never pauses the music
   const doMark=()=>{
     if(!S.ws.playing)return;
     const t=+a.currentTime.toFixed(3);
-    S.ws.liveMarks.push({t,tags:[],note:"",deleted:false,trailing:false});
+    const m={t,tags:[],note:"",deleted:false};
+    S.ws.liveMarks.push(m);
     d.pos=Math.max(d.pos||0,t);
-    drawChips();saveCache();
+    addRow(m);saveCache();
     markBtn.style.transform="scale(.93)";setTimeout(()=>markBtn.style.transform="",80);
   };
 
-  drawChips();
+  S.ws.liveMarks.forEach(addRow);
   playBtn.onclick=()=>{d.started=true;saveCache();stopAllAudio();a.play().catch(()=>{});S.ws.playing=true;playBtn.disabled=true;playBtn.textContent="listening…";markBtn.disabled=false;phint.textContent="No rewind. Mark as you go.";};
   markBtn.onclick=doMark;
   const kh=e=>{
     if(e.repeat||!S.ws.playing)return;
     if(e.target.closest&&e.target.closest("input,textarea,select,[contenteditable]"))return; // let typing through
-    if(e.key==="s"||e.key==="S"||e.key==="Enter"){e.preventDefault();doMark();}
+    if(e.key==="s"||e.key==="S"||(e.key==="Enter"&&!(e.target.closest&&e.target.closest("button")))){e.preventDefault();doMark();}
   };
   document.addEventListener("keydown",kh);S.ws._key=kh;
 
   a.addEventListener("ended",()=>{
     S.ws.playing=false;document.removeEventListener("keydown",kh);
-    const dur=a.duration||0;
-    d.marks=S.ws.liveMarks.map(m=>({t:m.t,tags:[...m.tags],note:m.note||"",deleted:false,trailing:false}));
-    // always add trailing segment from last mark (or 0) to end
-    const lastT=d.marks.length?d.marks[d.marks.length-1].t:0;
-    d.marks.push({t:dur,tags:[],note:"",deleted:false,trailing:true,fromT:lastT});
+    d.marks=S.ws.liveMarks.map(m=>({t:m.t,tags:[...m.tags],note:m.note||"",deleted:!!m.deleted}));
     d.done=true;saveCache();S.ws.phase="tag";render();
   });
 }
@@ -422,7 +475,7 @@ function renderTag(audioSrc){
 
   col.innerHTML=taxBar()+`
     <h2 style="margin-top:0">Label each stop</h2>
-    <p class="muted">Select one or more reasons. ▶ plays from the previous stop (or start) to this mark. Use ◀▶ to scrub.</p>
+    <p class="muted">Select one or more reasons and add a note if you like. ▶ plays from the previous stop (or start) to this mark. Use ◀▶ to scrub.</p>
     <div style="display:flex;flex-direction:column;gap:8px" id="mlist"></div>
     <div class="row" style="margin-top:14px">
       <button class="btn" id="doneBtn">Save &amp; back to performances</button>
@@ -433,20 +486,12 @@ function renderTag(audioSrc){
   function draw(){
     if(!marks.length){mlist.innerHTML=`<p class="muted">No stops marked.</p>`;return;}
     // compute fromT for each mark
-    const withFrom=marks.map((m,i)=>{
-      if(m.trailing) return {...m,fromT:m.fromT||0};
-      const prev=marks.slice(0,i).filter(x=>!x.deleted&&!x.trailing);
-      return {...m,fromT:prev.length?prev[prev.length-1].t:0};
-    });
-    const firstActiveIdx=withFrom.findIndex(x=>!x.deleted&&!x.trailing);
+    const withFrom=marks.map((m,i)=>({...m,fromT:fromOf(marks,i)}));
+    const firstActiveIdx=withFrom.findIndex(x=>!x.deleted);
     mlist.innerHTML=withFrom.map((m,i)=>{
       const isFirstActive=i===firstActiveIdx;
-      const rangeLabel=m.trailing
-        ? `<span class="mrange">${fmtS(m.fromT)} → end</span>`
-        : `<span class="mrange">${fmtS(m.fromT)} → ${fmtS(m.t)}</span>`;
-      const trailNote=m.trailing?`<div class="muted" style="font-size:11px;margin-bottom:4px">Segment after last stop (to end of performance)</div>`:"";
-      return `<div class="mrow ${m.deleted?"del":""} ${m.trailing?"trailing":""} ${isFirstActive?"first-seg":""}" data-i="${i}">
-        ${trailNote}
+      const rangeLabel=`<span class="mrange">${fmtS(m.fromT)} → ${fmtS(m.t)}</span>`;
+      return `<div class="mrow ${m.deleted?"del":""} ${isFirstActive?"first-seg":""}" data-i="${i}">
         <div class="mrow-top">
           <div>${rangeLabel}</div>
           <div class="tagbtns">
@@ -454,7 +499,7 @@ function renderTag(audioSrc){
           </div>
           <button class="sbtn" data-del="${i}">${m.deleted?"restore":"del"}</button>
         </div>
-        ${m.tags.includes("other")?`<div class="other-note"><textarea rows="2" placeholder="Describe the issue…" data-note="${i}">${m.note||""}</textarea></div>`:""}
+        <div class="other-note"><textarea rows="2" placeholder="Note (optional)" data-note="${i}">${escH(m.note||"")}</textarea></div>
         <div class="ctx-bar" data-ctx="${i}">
           <button class="sbtn" data-rew="${i}">◀ 2s</button>
           <button class="sbtn" data-playctx="${i}">▶ play segment</button>
@@ -483,9 +528,8 @@ function renderTag(audioSrc){
 
     // context playback controls
     mlist.querySelectorAll("[data-playctx]").forEach(b=>b.onclick=()=>{
-      const i=+b.dataset.playctx,m=marks[i];
-      const fromT=m.trailing?m.fromT:(marks.slice(0,i).filter(x=>!x.deleted&&!x.trailing).map(x=>x.t).pop()||0);
-      playSegment(ctxAudio,fromT,m.t,i);
+      const i=+b.dataset.playctx;
+      playSegment(ctxAudio,fromOf(marks,i),marks[i].t,i);
     });
     mlist.querySelectorAll("[data-rew]").forEach(b=>b.onclick=()=>{ctxAudio.currentTime=Math.max(0,ctxAudio.currentTime-2);});
     mlist.querySelectorAll("[data-fwd]").forEach(b=>b.onclick=()=>{ctxAudio.currentTime=Math.min(ctxAudio.duration||999,ctxAudio.currentTime+2);});
@@ -510,7 +554,7 @@ function renderTag(audioSrc){
     const cur=document.getElementById("ctxcur"+activeIdx);
     const m=marks[activeIdx];
     if(!fill||!m)return;
-    const from=m.trailing?(m.fromT||0):(marks.slice(0,activeIdx).filter(x=>!x.deleted&&!x.trailing).map(x=>x.t).pop()||0);
+    const from=fromOf(marks,activeIdx);
     const span=m.t-from;
     if(span>0)fill.style.width=(Math.min(1,(ctxAudio.currentTime-from)/span)*100)+"%";
     if(cur)cur.textContent=fmt(ctxAudio.currentTime);
@@ -539,11 +583,14 @@ function stopAllAudio(){
   }
 }
 
+// a stop's segment starts at the previous kept stop (or the beginning)
+const fromOf=(marks,i)=>marks.slice(0,i).filter(x=>!x.deleted).map(x=>x.t).pop()||0;
+
 /* ── EXPORT ── */
 function exportData(){
   const at=new Date().toISOString();
-  let rows=[["participant_code","exported_at","id","piece","piece_id","recording_number","completed","mark_index","from_sec","to_sec","trailing","tags","note","deleted"]];
-  PERFORMANCES.forEach(p=>{const d=S.data[p.id];if(!d.marks.length)rows.push([S.annotatorId,at,p.id,p.piece,p.piece_id,p.recording_number,d.done,"","","","","","",""]);else d.marks.forEach((m,i)=>{const fromT=m.trailing?m.fromT:(d.marks.slice(0,i).filter(x=>!x.deleted&&!x.trailing).map(x=>x.t).pop()||0);rows.push([S.annotatorId,at,p.id,p.piece,p.piece_id,p.recording_number,d.done,i,fromT,m.t,m.trailing||false,m.tags.join("|"),m.note||"",m.deleted]);});});
+  let rows=[["participant_code","exported_at","id","piece","piece_id","recording_number","completed","mark_index","from_sec","to_sec","tags","note","deleted"]];
+  PERFORMANCES.forEach(p=>{const d=S.data[p.id];if(!d.marks.length)rows.push([S.annotatorId,at,p.id,p.piece,p.piece_id,p.recording_number,d.done,"","","","","",""]);else d.marks.forEach((m,i)=>{rows.push([S.annotatorId,at,p.id,p.piece,p.piece_id,p.recording_number,d.done,i,fromOf(d.marks,i),m.t,m.tags.join("|"),m.note||"",m.deleted]);});});
   dl(`stops_${S.annotatorId}_${stamp()}.csv`,rows.map(r=>r.map(c=>{c=String(c);return/[",\n]/.test(c)?'"'+c.replace(/"/g,'""')+'"':c;}).join(",")).join("\n"),"text/csv");
 }
 const stamp=()=>new Date().toISOString().replace(/[:.]/g,"-").slice(0,19);
