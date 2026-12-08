@@ -180,11 +180,12 @@ const PERFORMANCES = [
   {id:"P07_R01",piece:"The Entertainer",piece_id:7,recording_number:1, audioUrl:"audio/P07_R01.wav"},
 ];
 
-// listen-only calibration recordings (not annotated), one per piece 1-3, weak / average / strong by the dataset's teacher ratings
+// listen-only calibration recordings (not annotated): three other recordings of The Blues,
+// weak / average / strong by the dataset's teacher ratings (2.0, 3.5, 5.0 out of 5)
 const CALIBRATION = [
-  {id:"P01_R03",piece:"Careless Love",piece_id:1,recording_number:3,audioUrl:"audio/P01_R03.wav"},
-  {id:"P02_R05",piece:"Cielito Lindo",piece_id:2,recording_number:5,audioUrl:"audio/P02_R05.wav"},
-  {id:"P03_R06",piece:"Lavender's Blue",piece_id:3,recording_number:6,audioUrl:"audio/P03_R06.wav"},
+  {id:"P06_R02",piece:"The Blues",piece_id:6,recording_number:2, audioUrl:"audio/P06_R02.wav"},
+  {id:"P06_R12",piece:"The Blues",piece_id:6,recording_number:12,audioUrl:"audio/P06_R12.wav"},
+  {id:"P06_R10",piece:"The Blues",piece_id:6,recording_number:10,audioUrl:"audio/P06_R10.wav"},
 ];
 const isCalib=id=>CALIBRATION.some(c=>c.id===id);
 

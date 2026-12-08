@@ -11,7 +11,7 @@ International License (CC BY-NC-SA 4.0): https://creativecommons.org/licenses/by
 
 Changes made:
   - audio/: 24 of the 83 WAV recordings (21 annotated, plus 3 listen-only calibration
-    recordings: P01_R03, P02_R05, P03_R06), renamed to P<piece>_R<recording>.wav
+    recordings of The Blues: P06_R02, P06_R12, P06_R10), renamed to P<piece>_R<recording>.wav
     (piece numbers: 1 Careless Love, 2 Cielito Lindo, 3 Lavender's Blue, 4 Over the Waves,
     5 She Wore a Yellow Ribbon, 6 The Blues, 7 The Entertainer).
   - scores/: PNG page images rendered with MuseScore from the dataset's MusicXML scores.
