@@ -17,3 +17,10 @@ Changes made:
 
 These derived files are distributed under the same license, CC BY-NC-SA 4.0.
 They may not be used for commercial purposes.
+
+Fonts
+=====
+
+fonts/ holds Spectral (Production Type) and Spline Sans (Spline Sans Project Authors),
+latin subsets as distributed by Google Fonts, under the SIL Open Font License 1.1:
+https://openfontlicense.org
