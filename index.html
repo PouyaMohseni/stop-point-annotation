@@ -287,9 +287,9 @@ function renderDashboard(){
   html+=`</tbody></table>
   <div class="row" style="margin-top:4px">
     <button class="btn" id="exportBtn">Export annotations</button>
-    <span class="muted">Downloads two files (JSON + CSV). ${S.uploadUrl
-      ?`Then upload both on your <a href="${S.uploadUrl}" target="_blank" rel="noopener">REDCap upload page</a>.`
-      :`Then upload both files to REDCap using the link the researchers sent you.`}</span>
+    <span class="muted">Downloads one CSV file. ${S.uploadUrl
+      ?`Then upload it on your <a href="${S.uploadUrl}" target="_blank" rel="noopener">REDCap upload page</a>.`
+      :`Then upload it to REDCap using the link from the survey.`}</span>
   </div>`;
   app.innerHTML=html;
   document.querySelectorAll(".dcell-inner").forEach(r=>r.onclick=()=>{S.dashScroll=window.scrollY;S.currentId=r.dataset.id;openWS();});
@@ -539,8 +539,6 @@ function stopAllAudio(){
 /* ── EXPORT ── */
 function exportData(){
   const at=new Date().toISOString();
-  const payload={participantCode:S.annotatorId,exportedAt:at,taxonomy:TAGS.map(t=>t.k),performances:PERFORMANCES.map(p=>{const d=S.data[p.id];return{id:p.id,piece:p.piece,piece_id:p.piece_id,recording_number:p.recording_number,completed:d.done,marks:d.marks.map((m,i)=>({index:i,from_sec:m.trailing?m.fromT:(d.marks.slice(0,i).filter(x=>!x.deleted&&!x.trailing).map(x=>x.t).pop()||0),to_sec:m.t,trailing:m.trailing||false,tags:m.tags,note:m.note||null,deleted:m.deleted}))};})};
-  dl(`stops_${S.annotatorId}_${stamp()}.json`,JSON.stringify(payload,null,2),"application/json");
   let rows=[["participant_code","exported_at","id","piece","piece_id","recording_number","completed","mark_index","from_sec","to_sec","trailing","tags","note","deleted"]];
   PERFORMANCES.forEach(p=>{const d=S.data[p.id];if(!d.marks.length)rows.push([S.annotatorId,at,p.id,p.piece,p.piece_id,p.recording_number,d.done,"","","","","","",""]);else d.marks.forEach((m,i)=>{const fromT=m.trailing?m.fromT:(d.marks.slice(0,i).filter(x=>!x.deleted&&!x.trailing).map(x=>x.t).pop()||0);rows.push([S.annotatorId,at,p.id,p.piece,p.piece_id,p.recording_number,d.done,i,fromT,m.t,m.trailing||false,m.tags.join("|"),m.note||"",m.deleted]);});});
   dl(`stops_${S.annotatorId}_${stamp()}.csv`,rows.map(r=>r.map(c=>{c=String(c);return/[",\n]/.test(c)?'"'+c.replace(/"/g,'""')+'"':c;}).join(",")).join("\n"),"text/csv");
